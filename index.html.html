@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Planner de Estudos - INSS + RFB</title>
+  
+  <!-- Tailwind CSS para Estilização -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- React e ReactDOM -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- Babel para compilar o JSX no navegador -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    .fade-in { animation: fadeIn 0.4s ease-in-out; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    .scrollbar-hide::-webkit-scrollbar { display: none; }
+    .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo } = React;
+
+    // --- ÍCONES ---
+    const Icon = ({ children, size = 20, className = "" }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>{children}</svg>
+    );
+    const Icons = {
+      Dashboard: (p) => <Icon {...p}><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></Icon>,
+      Calendar: (p) => <Icon {...p}><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></Icon>,
+      Checklist: (p) => <Icon {...p}><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></Icon>,
+      Layers: (p) => <Icon {...p}><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></Icon>,
+      Target: (p) => <Icon {...p}><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></Icon>,
+      Rotate: (p) => <Icon {...p}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></Icon>,
+      Notes: (p) => <Icon {...p}><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></Icon>,
+      Plus: (p) => <Icon {...p}><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></Icon>,
+      Trash: (p) => <Icon {...p}><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></Icon>,
+    };
+
+    // --- DADOS BASE ---
+    const BLOCKS = [
+      { id: 1, name: '1 - Alicerce Jurídico', color: 'bg-blue-900' },
+      { id: 2, name: '2 - Núcleo Contábil', color: 'bg-green-900' },
+      { id: 3, name: '3 - Exatas e Raciocínio', color: 'bg-orange-500' },
+      { id: 4, name: '4 - Específicas RFB', color: 'bg-purple-700' },
+      { id: 5, name: '5 - Específicas INSS', color: 'bg-pink-600' },
+      { id: 6, name: '6 - Básicas Comuns', color: 'bg-gray-600' },
+      { id: 7, name: '7 - Revisão e Simulados', color: 'bg-yellow-500' },
+    ];
+
+    const DEFAULT_DISCIPLINES = [
+      { id: 1, name: 'Português', blockId: 6, topics: 'Interpretação, Gramática', status: 'Estudando', start: '01/03', rev1: '08/03', rev2: '01/04', end: '', obs: 'Foco FGV/Cebraspe' },
+      { id: 2, name: 'Raciocínio Lógico', blockId: 3, topics: 'Proposições, Diagramas', status: 'Não iniciado', start: '', rev1: '', rev2: '', end: '', obs: '' },
+      { id: 3, name: 'Direito Constitucional', blockId: 1, topics: 'Direitos Fundamentais', status: 'Revisado', start: '15/02', rev1: '22/02', rev2: '15/03', end: '', obs: 'Art. 5º' },
+      { id: 4, name: 'Direito Administrativo', blockId: 1, topics: 'Atos Administrativos', status: 'Concluído', start: '10/01', rev1: '17/01', rev2: '10/02', end: '20/02', obs: 'Muitas questões' },
+      { id: 5, name: 'Contabilidade Geral', blockId: 2, topics: 'Patrimônio', status: 'Não iniciado', start: '', rev1: '', rev2: '', end: '', obs: '' },
+      { id: 6, name: 'Legislação Aduaneira', blockId: 4, topics: 'Regulamento', status: 'Não iniciado', start: '', rev1: '', rev2: '', end: '', obs: '' },
+      { id: 7, name: 'Direito Previdenciário', blockId: 5, topics: 'Seguridade, Custeio', status: 'Estudando', start: '20/02', rev1: '27/02', rev2: '20/03', end: '', obs: 'Peso 120 INSS' },
+    ];
+
+    const DEFAULT_SCHEDULE = [
+      { time: '06:00 - 07:00', mon: 'Português', tue: 'R. Lógico', wed: 'D. Const', thu: 'D. Admin', fri: 'Contabilidade', sat: 'Revisão Geral' },
+      { time: '07:00 - 08:00', mon: 'Português', tue: 'R. Lógico', wed: 'D. Const', thu: 'D. Admin', fri: 'Contabilidade', sat: 'Simulado' },
+      { time: '19:00 - 20:00', mon: 'D. Previd.', tue: 'D. Tributário', wed: 'D. Previd.', thu: 'Legislação', fri: 'Português', sat: 'Correção' },
+      { time: '20:00 - 21:00', mon: 'Questões', tue: 'Questões', wed: 'Questões', thu: 'Questões', fri: 'Questões', sat: 'Descanso' },
+    ];
+
+    // --- APP ---
+    function App() {
+      const [activeTab, setActiveTab] = useState(1);
+      
+      // Carregar do LocalStorage
+      const load = (key, defaultData) => {
+        const saved = localStorage.getItem(`planner_${key}`);
+        return saved ? JSON.parse(saved) : defaultData;
+      };
+
+      const [disciplines, setDisciplines] = useState(() => load('disciplines', DEFAULT_DISCIPLINES));
+      const [questions, setQuestions] = useState(() => load('questions', []));
+      const [notes, setNotes] = useState(() => load('notes', []));
+
+      // Salvar no LocalStorage
+      useEffect(() => localStorage.setItem('planner_disciplines', JSON.stringify(disciplines)), [disciplines]);
+      useEffect(() => localStorage.setItem('planner_questions', JSON.stringify(questions)), [questions]);
+      useEffect(() => localStorage.setItem('planner_notes', JSON.stringify(notes)), [notes]);
+
+      const TABS = [
+        { id: 1, name: 'Visão Geral', icon: <Icons.Dashboard /> },
+        { id: 2, name: 'Cronograma', icon: <Icons.Calendar /> },
+        { id: 3, name: 'Checklist', icon: <Icons.Checklist /> },
+        { id: 4, name: 'Ciclo de Estudos', icon: <Icons.Layers /> },
+        { id: 5, name: 'Questões', icon: <Icons.Target /> },
+        { id: 6, name: 'Revisões', icon: <Icons.Rotate /> },
+        { id: 7, name: 'Anotações', icon: <Icons.Notes /> },
+      ];
+
+      // --- 1. DASHBOARD ---
+      const renderDashboard = () => {
+        const total = disciplines.length;
+        const done = disciplines.filter(d => d.status === 'Concluído').length;
+        const pct = total === 0 ? 0 : Math.round((done / total) * 100);
+        
+        // Círculo SVG
+        const radius = 50;
+        const circ = 2 * Math.PI * radius;
+        const offset = circ - (pct / 100) * circ;
+
+        return (
+          <div className="fade-in space-y-6">
+            <h2 className="text-xl md:text-2xl font-bold border-b pb-2">1. Dashboard / Visão Geral</h2>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-white p-6 rounded-xl shadow-sm border flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-500 uppercase">Progresso Geral</h3>
+                  <p className="text-xs text-slate-400 mt-1">{done} de {total} Concluídas</p>
+                </div>
+                <div className="relative flex items-center justify-center">
+                  <svg className="transform -rotate-90 w-24 h-24">
+                    <circle cx="48" cy="48" r={radius} stroke="#e2e8f0" strokeWidth="8" fill="none" />
+                    <circle cx="48" cy="48" r={radius} stroke="#2563eb" strokeWidth="8" fill="none" strokeDasharray={circ} strokeDashoffset={offset} className="transition-all duration-1000" />
+                  </svg>
+                  <span className="absolute text-xl font-black text-blue-700">{pct}%</span>
+                </div>
+              </div>
+
+              <div className="bg-slate-900 text-white p-6 rounded-xl shadow-sm flex flex-col justify-center">
+                <h3 className="text-sm font-bold text-blue-300 uppercase mb-2">Meta da Semana</h3>
+                <p className="font-medium text-lg">Finalizar o Artigo 5º da CF e atingir 80% de acertos em Português.</p>
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      // --- 2. CRONOGRAMA ---
+      const renderSchedule = () => (
+        <div className="fade-in space-y-4">
+          <h2 className="text-xl md:text-2xl font-bold border-b pb-2">2. Cronograma Semanal</h2>
+          <div className="overflow-x-auto bg-white rounded-xl shadow-sm border">
+            <table className="w-full text-sm text-left min-w-[600px]">
+              <thead className="bg-slate-100 text-slate-600 uppercase font-bold text-xs">
+                <tr><th className="p-3">Horário</th><th className="p-3">Seg</th><th className="p-3">Ter</th><th className="p-3">Qua</th><th className="p-3">Qui</th><th className="p-3">Sex</th><th className="p-3">Sáb</th></tr>
+              </thead>
+              <tbody>
+                {DEFAULT_SCHEDULE.map((row, i) => (
+                  <tr key={i} className="border-b">
+                    <td className="p-3 font-bold whitespace-nowrap">{row.time}</td>
+                    <td className="p-3"><span className="bg-blue-50 text-blue-700 px-2 py-1 rounded block text-center text-xs font-semibold">{row.mon}</span></td>
+                    <td className="p-3"><span className="bg-green-50 text-green-700 px-2 py-1 rounded block text-center text-xs font-semibold">{row.tue}</span></td>
+                    <td className="p-3"><span className="bg-purple-50 text-purple-700 px-2 py-1 rounded block text-center text-xs font-semibold">{row.wed}</span></td>
+                    <td className="p-3"><span className="bg-orange-50 text-orange-700 px-2 py-1 rounded block text-center text-xs font-semibold">{row.thu}</span></td>
+                    <td className="p-3"><span className="bg-pink-50 text-pink-700 px-2 py-1 rounded block text-center text-xs font-semibold">{row.fri}</span></td>
+                    <td className="p-3"><span className="bg-yellow-50 text-yellow-700 px-2 py-1 rounded block text-center text-xs font-semibold">{row.sat}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+
+      // --- 3. CHECKLIST ---
+      const renderChecklist = () => {
+        const update = (id, field, val) => setDisciplines(disciplines.map(d => d.id === id ? { ...d, [field]: val } : d));
+        const sColors = { 'Não iniciado': 'bg-slate-100 text-slate-600', 'Estudando': 'bg-blue-100 text-blue-700', 'Revisado': 'bg-purple-100 text-purple-700', 'Concluído': 'bg-green-100 text-green-700' };
+
+        return (
+          <div className="fade-in space-y-4">
+            <h2 className="text-xl md:text-2xl font-bold border-b pb-2">3. Checklist de Disciplinas</h2>
+            <div className="overflow-x-auto bg-white rounded-xl shadow-sm border">
+              <table className="w-full text-sm text-left min-w-[800px]">
+                <thead className="bg-slate-100 text-slate-600 uppercase font-bold text-xs">
+                  <tr><th className="p-3">Disciplina</th><th className="p-3">Tópicos</th><th className="p-3">Status</th><th className="p-3">Início</th><th className="p-3">1ª Rev.</th><th className="p-3">2ª Rev.</th><th className="p-3">Obs</th></tr>
+                </thead>
+                <tbody>
+                  {disciplines.map(d => (
+                    <tr key={d.id} className="border-b">
+                      <td className="p-3 font-semibold">{d.name}</td>
+                      <td className="p-3"><input className="w-full bg-transparent outline-none" value={d.topics} onChange={e=>update(d.id, 'topics', e.target.value)} /></td>
+                      <td className="p-3">
+                        <select value={d.status} onChange={e=>update(d.id, 'status', e.target.value)} className={`text-xs font-bold px-2 py-1 rounded outline-none w-full ${sColors[d.status]}`}>
+                          <option>Não iniciado</option><option>Estudando</option><option>Revisado</option><option>Concluído</option>
+                        </select>
+                      </td>
+                      <td className="p-3 w-20"><input className="w-full bg-transparent outline-none text-xs" placeholder="dd/mm" value={d.start} onChange={e=>update(d.id, 'start', e.target.value)} /></td>
+                      <td className="p-3 w-20"><input className="w-full bg-transparent outline-none text-xs" placeholder="dd/mm" value={d.rev1} onChange={e=>update(d.id, 'rev1', e.target.value)} /></td>
+                      <td className="p-3 w-20"><input className="w-full bg-transparent outline-none text-xs" placeholder="dd/mm" value={d.rev2} onChange={e=>update(d.id, 'rev2', e.target.value)} /></td>
+                      <td className="p-3"><input className="w-full bg-transparent outline-none text-xs" placeholder="..." value={d.obs} onChange={e=>update(d.id, 'obs', e.target.value)} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      };
+
+      // --- 4. CICLO DE ESTUDOS ---
+      const renderBlocks = () => (
+        <div className="fade-in space-y-4">
+          <h2 className="text-xl md:text-2xl font-bold border-b pb-2">4. Ciclo de Estudos</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {BLOCKS.map(b => {
+              const dList = disciplines.filter(d => d.blockId === b.id);
+              const done = dList.filter(d => d.status === 'Concluído').length;
+              const pct = dList.length === 0 ? 0 : Math.round((done / dList.length) * 100);
+              return (
+                <div key={b.id} className="bg-white rounded-xl shadow-sm overflow-hidden border">
+                  <div className={`${b.color} p-3 text-white font-bold flex justify-between items-center`}>
+                    <span className="text-sm">{b.name}</span>
+                    <span className="bg-white/20 px-2 py-0.5 rounded text-xs">{pct}%</span>
+                  </div>
+                  <div className="p-3">
+                    <div className="w-full bg-slate-100 rounded-full h-1.5 mb-3"><div className={`${b.color} h-1.5 rounded-full`} style={{ width: `${pct}%` }}></div></div>
+                    <ul className="space-y-2">
+                      {dList.length === 0 ? <li className="text-xs text-slate-400">Vazio</li> : dList.map(d => (
+                        <li key={d.id} className="text-xs flex justify-between items-center border-b pb-1">
+                          <span className="font-medium text-slate-700 truncate pr-2">{d.name}</span> 
+                          <span className={`px-1.5 py-0.5 rounded font-bold ${d.status==='Concluído'?'text-green-600 bg-green-50':d.status==='Não iniciado'?'text-slate-400 bg-slate-50':'text-blue-600 bg-blue-50'}`}>{d.status}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+
+      // --- 5. QUESTÕES ---
+      const renderQuestions = () => {
+        const [q, setQ] = useState({ disc: disciplines[0]?.name || '', bank: '', total: '', hits: '' });
+        
+        const addQ = (e) => {
+          e.preventDefault();
+          const t = Number(q.total), h = Number(q.hits);
+          if(t <= 0 || h < 0 || h > t) return alert('Valores inválidos!');
+          setQuestions([{ id: Date.now(), date: new Date().toLocaleDateString('pt-BR'), disc: q.disc, bank: q.bank || 'Geral', total: t, hits: h, errs: t-h }, ...questions]);
+          setQ({...q, total: '', hits: ''});
+        };
+
+        return (
+          <div className="fade-in space-y-4">
+            <h2 className="text-xl md:text-2xl font-bold border-b pb-2">5. Controle de Questões</h2>
+            
+            <form onSubmit={addQ} className="bg-white p-4 rounded-xl shadow-sm border grid grid-cols-2 md:grid-cols-5 gap-3">
+              <div className="col-span-2 md:col-span-1"><label className="text-xs font-bold text-slate-500">Disciplina</label><select className="w-full border rounded p-2 text-sm bg-slate-50" value={q.disc} onChange={e=>setQ({...q, disc: e.target.value})}>{disciplines.map(d=><option key={d.id}>{d.name}</option>)}</select></div>
+              <div><label className="text-xs font-bold text-slate-500">Banca</label><input type="text" placeholder="Ex: FGV" className="w-full border rounded p-2 text-sm bg-slate-50" value={q.bank} onChange={e=>setQ({...q, bank: e.target.value})} /></div>
+              <div><label className="text-xs font-bold text-slate-500">Total</label><input type="number" required className="w-full border rounded p-2 text-sm bg-slate-50" value={q.total} onChange={e=>setQ({...q, total: e.target.value})} /></div>
+              <div><label className="text-xs font-bold text-slate-500">Acertos</label><input type="number" required className="w-full border rounded p-2 text-sm bg-slate-50" value={q.hits} onChange={e=>setQ({...q, hits: e.target.value})} /></div>
+              <div className="col-span-2 md:col-span-1 flex items-end"><button type="submit" className="w-full bg-blue-600 text-white p-2 rounded text-sm font-bold flex justify-center items-center gap-1"><Icons.Plus size={16}/> Salvar</button></div>
+            </form>
+
+            <div className="overflow-x-auto bg-white rounded-xl shadow-sm border">
+              <table className="w-full text-sm text-left min-w-[500px]">
+                <thead className="bg-slate-100 text-slate-600 uppercase font-bold text-xs"><tr><th className="p-3">Data</th><th className="p-3">Matéria</th><th className="p-3">Banca</th><th className="p-3 text-center">Acertos</th><th className="p-3 text-center">%</th><th className="p-3"></th></tr></thead>
+                <tbody>
+                  {questions.length===0 && <tr><td colSpan="6" className="p-4 text-center text-slate-400">Nenhuma questão registrada.</td></tr>}
+                  {questions.map(item => {
+                    const pct = Math.round((item.hits / item.total) * 100);
+                    const color = pct >= 80 ? 'text-green-700 bg-green-100 border-green-200' : pct < 50 ? 'text-red-700 bg-red-100 border-red-200' : 'text-yellow-700 bg-yellow-100 border-yellow-200';
+                    return (
+                      <tr key={item.id} className="border-b">
+                        <td className="p-3 text-slate-500 text-xs">{item.date}</td><td className="p-3 font-semibold">{item.disc}</td><td className="p-3 text-slate-500">{item.bank}</td>
+                        <td className="p-3 text-center font-bold">{item.hits}/{item.total}</td>
+                        <td className="p-3 text-center"><span className={`px-2 py-1 rounded text-xs font-black border ${color}`}>{pct}%</span></td>
+                        <td className="p-3 text-right"><button onClick={()=>setQuestions(questions.filter(x=>x.id!==item.id))} className="text-slate-300 hover:text-red-500"><Icons.Trash size={16}/></button></td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      };
+
+      // --- 6. REVISÕES ---
+      const renderReviews = () => {
+        let list = [];
+        disciplines.forEach(d => {
+          if(d.rev1) list.push({ id: d.id+'_1', date: d.rev1, disc: d.name, topic: d.topics, type: '1ª Rev' });
+          if(d.rev2) list.push({ id: d.id+'_2', date: d.rev2, disc: d.name, topic: d.topics, type: '2ª Rev' });
+        });
+        // Ordenação simples por string (ideal seria converter para Date)
+        list.sort((a,b) => a.date.localeCompare(b.date));
+
+        return (
+          <div className="fade-in space-y-4">
+            <h2 className="text-xl md:text-2xl font-bold border-b pb-2">6. Revisões Programadas</h2>
+            <p className="text-xs text-slate-500">*Gerado automaticamente pelas datas inseridas na aba Checklist.</p>
+            <div className="overflow-x-auto bg-white rounded-xl shadow-sm border">
+              <table className="w-full text-sm text-left min-w-[500px]">
+                <thead className="bg-slate-100 text-slate-600 uppercase font-bold text-xs"><tr><th className="p-3">Data</th><th className="p-3">Disciplina</th><th className="p-3">Tópicos</th><th className="p-3">Ciclo</th></tr></thead>
+                <tbody>
+                  {list.length===0 && <tr><td colSpan="4" className="p-4 text-center text-slate-400">Nenhuma data de revisão definida no checklist.</td></tr>}
+                  {list.map(r => (
+                    <tr key={r.id} className="border-b">
+                      <td className="p-3 font-bold text-blue-700">{r.date}</td><td className="p-3 font-semibold">{r.disc}</td><td className="p-3 text-slate-500 text-xs truncate max-w-[150px]">{r.topic}</td>
+                      <td className="p-3"><span className="bg-slate-100 px-2 py-1 rounded text-xs font-bold text-slate-600">{r.type}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      };
+
+      // --- 7. ANOTAÇÕES ---
+      const renderNotes = () => {
+        const [n, setN] = useState({ text: '', disc: 'Geral' });
+        const addN = e => { 
+          e.preventDefault(); 
+          if(n.text) setNotes([{ id: Date.now(), date: new Date().toLocaleDateString('pt-BR'), disc: n.disc, text: n.text }, ...notes]); 
+          setN({...n, text:''}); 
+        };
+
+        return (
+          <div className="fade-in space-y-4">
+            <h2 className="text-xl md:text-2xl font-bold border-b pb-2">7. Anotações e Dúvidas</h2>
+            <form onSubmit={addN} className="bg-white p-4 rounded-xl shadow-sm border flex flex-col md:flex-row gap-3">
+              <select className="border rounded p-2 text-sm bg-slate-50 md:w-40" value={n.disc} onChange={e=>setN({...n, disc: e.target.value})}><option>Geral</option>{disciplines.map(d=><option key={d.id}>{d.name}</option>)}</select>
+              <input type="text" placeholder="Qual a sua dúvida ou lembrete?" required className="border rounded p-2 text-sm flex-1 bg-slate-50" value={n.text} onChange={e=>setN({...n, text: e.target.value})} />
+              <button type="submit" className="bg-slate-800 text-white px-4 py-2 rounded text-sm font-bold">Salvar</button>
+            </form>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {notes.length===0 && <p className="text-sm text-slate-400 p-2">Nenhuma anotação.</p>}
+              {notes.map(item => (
+                <div key={item.id} className="bg-yellow-50 p-4 rounded-xl border border-yellow-200 relative">
+                  <div className="flex justify-between items-start mb-2">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-yellow-800 bg-yellow-200 px-2 py-0.5 rounded">{item.disc}</span>
+                    <span className="text-xs text-yellow-600">{item.date}</span>
+                  </div>
+                  <p className="text-sm text-slate-800 mt-1">{item.text}</p>
+                  <button onClick={()=>setNotes(notes.filter(x=>x.id!==item.id))} className="absolute bottom-3 right-3 text-yellow-600/50 hover:text-red-500"><Icons.Trash size={14}/></button>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      };
+
+      // --- LAYOUT ---
+      return (
+        <div className="flex flex-col md:flex-row min-h-screen bg-slate-50">
+          {/* Menu Lateral (Desktop) / Superior (Mobile) */}
+          <aside className="w-full md:w-64 bg-slate-900 text-slate-300 flex flex-col md:min-h-screen shadow-lg">
+            <div className="p-4 md:p-6 border-b border-slate-800 flex justify-between items-center md:block">
+              <h1 className="text-lg md:text-xl font-black text-white leading-tight">Planner <span className="text-blue-400 font-medium">INSS+RFB</span></h1>
+            </div>
+            {/* Scroll Horizontal no Mobile */}
+            <nav className="flex md:flex-col overflow-x-auto scrollbar-hide p-2 md:p-4 gap-1 md:gap-2">
+              {TABS.map(t => (
+                <button key={t.id} onClick={() => setActiveTab(t.id)} className={`flex-shrink-0 flex items-center gap-2 md:gap-3 px-3 py-2 md:px-4 md:py-3 rounded-lg text-sm font-medium transition-colors ${activeTab === t.id ? 'bg-blue-600 text-white' : 'hover:bg-slate-800'}`}>
+                  {t.icon} <span className="md:inline">{t.name}</span>
+                </button>
+              ))}
+            </nav>
+          </aside>
+          
+          {/* Conteúdo */}
+          <main className="flex-1 p-4 md:p-8 overflow-y-auto h-[calc(100vh-140px)] md:h-screen">
+            <div className="max-w-5xl mx-auto pb-20 md:pb-0">
+              {activeTab === 1 && renderDashboard()}
+              {activeTab === 2 && renderSchedule()}
+              {activeTab === 3 && renderChecklist()}
+              {activeTab === 4 && renderBlocks()}
+              {activeTab === 5 && renderQuestions()}
+              {activeTab === 6 && renderReviews()}
+              {activeTab === 7 && renderNotes()}
+            </div>
+          </main>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
